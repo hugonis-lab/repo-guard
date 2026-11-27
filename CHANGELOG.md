@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RG-UI-001` deterministic zero-emoji gate for user-facing UI source files.
 - `RG-DOC-001` strict audit gate requiring a non-empty root `CHANGELOG.md` in `audit-repo --strict` mode.
 - Dedicated unit test suites for `git_ops.py`, `emoji.py`, `cli.py`, and scanner edge cases.
+- Repository hygiene documentation: `CONTRIBUTING.md`, `SECURITY.md`, and `CODE_OF_CONDUCT.md`.
 
 ### Changed
 - Rewrote `README.md` for human readability, quick-start output clarity, and writing-gate compliance.
