@@ -400,6 +400,44 @@ class TestScannerUnit(unittest.TestCase):
         elapsed = time.perf_counter() - t0
         self.assertLess(elapsed, 0.5, f"Long-line host scan regressed to {elapsed:.3f}s")
 
+    def test_strict_changelog_rule_rg_doc_001(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            normal = RepoScanner(_make_config(strict=False))
+            strict = RepoScanner(_make_config(strict=True))
+
+            # Non-strict mode never requires CHANGELOG.md.
+            self.assertEqual(normal.check_strict_repo_files(root, ["README.md"]), [])
+
+            # Missing root CHANGELOG.md blocks in --strict mode.
+            missing_hits = strict.check_strict_repo_files(root, ["README.md", "docs/CHANGELOG.md"])
+            self.assertEqual([h.rule_id for h in missing_hits], ["RG-DOC-001"])
+            self.assertEqual(missing_hits[0].path, "CHANGELOG.md")
+            self.assertEqual(missing_hits[0].line, 0)
+
+            # Empty / whitespace-only root CHANGELOG.md blocks in --strict mode.
+            (root / "CHANGELOG.md").write_text("   \n\t\n", encoding="utf-8")
+            empty_hits = strict.check_strict_repo_files(root, ["CHANGELOG.md", "README.md"])
+            self.assertEqual([h.rule_id for h in empty_hits], ["RG-DOC-001"])
+            self.assertIn("empty", empty_hits[0].message.lower())
+
+            # Non-empty root CHANGELOG.md passes.
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n- Initial release.\n", encoding="utf-8")
+            self.assertEqual(strict.check_strict_repo_files(root, ["./CHANGELOG.md", "README.md"]), [])
+
+            # Alternate standard root changelog extensions also satisfy RG-DOC-001.
+            (root / "CHANGELOG.md").unlink()
+            (root / "CHANGELOG.rst").write_text("Changelog\n=========\n", encoding="utf-8")
+            self.assertEqual(strict.check_strict_repo_files(root, ["CHANGELOG.rst"]), [])
+
+            # Non-ceiling .repo-guard.json allow_paths can opt out explicitly.
+            (root / "CHANGELOG.rst").unlink()
+            policy = RepoPolicy(allow_paths=["CHANGELOG.md"])
+            allowed_strict = RepoScanner(_make_config(strict=True, repo_policy=policy))
+            self.assertEqual(allowed_strict.check_strict_repo_files(root, ["README.md"]), [])
+            (root / "CHANGELOG.md").write_text("", encoding="utf-8")
+            self.assertEqual(allowed_strict.check_strict_repo_files(root, ["CHANGELOG.md"]), [])
+
 
 class TestGitHooksIntegration(unittest.TestCase):
     """End-to-end tests running real git pre-commit, commit-msg, and pre-push hooks."""
@@ -583,7 +621,21 @@ class TestGitHooksIntegration(unittest.TestCase):
         res_push_ok = self._git(["push", "-u", "origin", "main"])
         self.assertEqual(res_push_ok.returncode, 0, f"Clean push failed: {res_push_ok.stderr}")
 
-        # 8. Clean repo passes audit-repo --strict.
+        # 8. Strict audit blocks when root CHANGELOG.md is missing (RG-DOC-001), then passes once added.
+        res_audit_missing_cl = self._run_cli(["audit-repo", "--strict", str(self.repo_dir)])
+        self.assertEqual(res_audit_missing_cl.returncode, 1)
+        self.assertIn("RG-DOC-001", res_audit_missing_cl.stderr)
+
+        (self.repo_dir / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## [Unreleased]\n\n### Added\n- Initial portable 12-factor app.\n",
+            encoding="utf-8",
+        )
+        self._git(["add", "CHANGELOG.md"], check=True)
+        res_cl_commit = self._git(["commit", "-m", "docs: add CHANGELOG.md"])
+        self.assertEqual(res_cl_commit.returncode, 0, res_cl_commit.stderr)
+        res_push_cl = self._git(["push", "origin", "main"])
+        self.assertEqual(res_push_cl.returncode, 0, res_push_cl.stderr)
+
         res_audit_ok = self._run_cli(["audit-repo", "--strict", str(self.repo_dir)])
         self.assertEqual(res_audit_ok.returncode, 0, res_audit_ok.stderr)
 

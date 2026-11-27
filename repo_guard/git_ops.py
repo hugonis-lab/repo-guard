@@ -198,6 +198,9 @@ def audit_repository(
     for rel_path in rel_files:
         findings.extend(scanner.scan_file(target, rel_path))
 
+    if is_git or git_root is None:
+        findings.extend(scanner.check_strict_repo_files(target, rel_files))
+
     if include_history and is_git:
         rev_proc = _run_git(["rev-list", "--all"], cwd=target)
         if rev_proc.returncode == 0:

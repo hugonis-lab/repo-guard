@@ -84,6 +84,16 @@ ALLOWED_ENV_SUFFIXES: tuple[str, ...] = (
     ".dist",
 )
 
+# Root changelog filenames accepted by the --strict OSS check (RG-DOC-001).
+CHANGELOG_FILENAMES: frozenset[str] = frozenset(
+    {
+        "changelog.md",
+        "changelog.rst",
+        "changelog.txt",
+        "changelog",
+    }
+)
+
 # Blocked sensitive filenames (RG-FILE-001).
 BLOCKED_EXACT_FILENAMES: frozenset[str] = frozenset(
     {
@@ -756,6 +766,75 @@ class RepoScanner:
                 remediation=(
                     "Remove sensitive/runtime file from Git, add it to .gitignore, and "
                     "document placeholders in .env.example (12-Factor Factor III)."
+                ),
+            )
+        ]
+
+    def check_strict_repo_files(self, root: Path, rel_files: Sequence[str]) -> list[Finding]:
+        """Enforce repository-level OSS documentation files in --strict mode (RG-DOC-001)."""
+        if not self.config.strict:
+            return []
+
+        root_changelogs: list[str] = []
+        for rel_path in rel_files:
+            norm = rel_path.replace("\\", "/")
+            while norm.startswith("./"):
+                norm = norm[2:]
+            if "/" not in norm and norm.lower() in CHANGELOG_FILENAMES:
+                root_changelogs.append(norm)
+
+        if not root_changelogs:
+            if _is_allowed_by_repo_policy(
+                self.config,
+                category="oss_docs",
+                rel_path="CHANGELOG.md",
+                matched_text="CHANGELOG.md",
+            ):
+                return []
+            return [
+                Finding(
+                    rule_id="RG-DOC-001",
+                    category="oss_docs",
+                    path="CHANGELOG.md",
+                    line=0,
+                    message="Missing root CHANGELOG.md required in --strict OSS mode",
+                    snippet="<RG-DOC-001:missing CHANGELOG.md>",
+                    remediation=(
+                        "Add a root CHANGELOG.md (Keep a Changelog format) and commit it "
+                        "before open-sourcing or publishing."
+                    ),
+                )
+            ]
+
+        for candidate in root_changelogs:
+            full_path = root / candidate
+            if not full_path.is_file():
+                continue
+            try:
+                raw = full_path.read_bytes()
+            except OSError:
+                continue
+            if raw.strip():
+                return []
+
+        first_name = root_changelogs[0]
+        if _is_allowed_by_repo_policy(
+            self.config,
+            category="oss_docs",
+            rel_path=first_name,
+            matched_text=first_name,
+        ):
+            return []
+        return [
+            Finding(
+                rule_id="RG-DOC-001",
+                category="oss_docs",
+                path=first_name,
+                line=0,
+                message=f"Root {first_name} is empty (required in --strict OSS mode)",
+                snippet=f"<RG-DOC-001:empty {first_name}>",
+                remediation=(
+                    "Populate CHANGELOG.md with Keep a Changelog entries before publishing."
                 ),
             )
         ]

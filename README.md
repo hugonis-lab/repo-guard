@@ -63,6 +63,7 @@ Clean repositories print `repo-guard PASS [audit-repo --strict]: 0 findings` and
 | `RG-ID-001` | Yes | Configured personal names, handles, emails, and private domains |
 | `RG-HOST-001..003` | No | Configured private infrastructure hostnames |
 | `RG-UI-001` | No | Literal or encoded Unicode emojis in user-facing UI files (`.html`, `.jsx`, `.tsx`, `.vue`, `.svelte`, `.css`, `.qml`, `.svg`, frontend `.js`/`.ts`) |
+| `RG-DOC-001` | No | Missing or empty root `CHANGELOG.md` in `audit-repo --strict` mode |
 
 ## Per-Repository Policy
 

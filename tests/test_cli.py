@@ -919,6 +919,7 @@ class TestAuditRepo(_GitCliCase):
         self.assertGreaterEqual(payload["finding_count"], 1)
 
     def test_strict_context_label_and_strict_only_toggle(self) -> None:
+        self._add_and_commit("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n- Init.\n", "docs: add changelog")
         self._add_and_commit("node.txt", f"{_strict_only_host()}\n", "feat: add node")
 
         code_normal, out_normal, _ = self._run_cli(["audit-repo", str(self.repo_dir)])
@@ -932,6 +933,37 @@ class TestAuditRepo(_GitCliCase):
         self.assertEqual(out_strict, "")
         self.assertIn("repo-guard BLOCKED [audit-repo --strict]", err_strict)
         self.assertIn("RG-HOST-003", err_strict)
+
+    def test_strict_requires_changelog_text_and_json(self) -> None:
+        self._add_and_commit("clean.txt", "hello world\n", "feat: add clean")
+
+        code_normal, out_normal, _ = self._run_cli(["audit-repo", str(self.repo_dir)])
+        self.assertEqual(code_normal, 0)
+        self.assertIn("PASS [audit-repo]", out_normal)
+
+        code_strict, out_strict, err_strict = self._run_cli(
+            ["audit-repo", "--strict", str(self.repo_dir)]
+        )
+        self.assertEqual(code_strict, 1)
+        self.assertEqual(out_strict, "")
+        self.assertIn("RG-DOC-001", err_strict)
+
+        code_j, out_j, err_j = self._run_cli(
+            ["--json", "audit-repo", "--strict", str(self.repo_dir)]
+        )
+        self.assertEqual(code_j, 1)
+        self.assertEqual(err_j, "")
+        payload = json.loads(out_j)
+        self.assertEqual(payload["status"], "fail")
+        self.assertEqual(payload["counts_by_rule"], {"RG-DOC-001": 1})
+
+        self._add_and_commit("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n- Added clean.\n", "docs: add changelog")
+        code_pass, out_pass, err_pass = self._run_cli(
+            ["audit-repo", "--strict", str(self.repo_dir)]
+        )
+        self.assertEqual(code_pass, 0)
+        self.assertEqual(err_pass, "")
+        self.assertIn("PASS [audit-repo --strict]", out_pass)
 
     def test_history_context_label_and_historical_leak_toggle(self) -> None:
         self._add_and_commit("hist.txt", f'ip = "{_lan_ip()}"\n', "feat: add hist")

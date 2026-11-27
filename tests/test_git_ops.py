@@ -550,6 +550,56 @@ class TestAuditRepository(_GitRepoCase):
         self.assertTrue(any(f.path == "untracked.py" and f.rule_id == "RG-SEC-002" for f in findings))
         self.assertFalse(any(f.path == "root.py" for f in findings))
 
+    def test_strict_mode_requires_tracked_nonempty_root_changelog(self) -> None:
+        self._write("app.py", "ok = True\n")
+        self._git(["add", "app.py"])
+        self._git(["commit", "-m", "feat: add app"])
+
+        # Non-strict mode passes without CHANGELOG.md.
+        findings_normal, _ = audit_repository(RepoScanner(_make_config(strict=False)), self.repo_dir)
+        self.assertEqual(findings_normal, [])
+
+        # Strict mode flags RG-DOC-001 when CHANGELOG.md is missing.
+        findings_missing, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
+        self.assertEqual([f.rule_id for f in findings_missing], ["RG-DOC-001"])
+
+        # Untracked CHANGELOG.md on disk is NOT sufficient in a git repo.
+        self._write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n- Added app.\n")
+        findings_untracked, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
+        self.assertEqual([f.rule_id for f in findings_untracked], ["RG-DOC-001"])
+
+        # Tracked empty CHANGELOG.md still fails RG-DOC-001.
+        self._write("CHANGELOG.md", "   \n")
+        self._git(["add", "CHANGELOG.md"])
+        findings_empty, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
+        self.assertEqual([f.rule_id for f in findings_empty], ["RG-DOC-001"])
+
+        # Tracked non-empty CHANGELOG.md passes strict audit.
+        self._write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n- Added app.\n")
+        self._git(["add", "CHANGELOG.md"])
+        findings_ok, files_scanned = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
+        self.assertEqual(files_scanned, 2)
+        self.assertEqual(findings_ok, [])
+
+    def test_strict_mode_changelog_on_non_git_dir_vs_nested_subdir(self) -> None:
+        # Non-git standalone directory enforces RG-DOC-001 in strict mode.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "app.py").write_text("ok = True\n", encoding="utf-8")
+            hits_missing, _ = audit_repository(RepoScanner(_make_config(strict=True)), root)
+            self.assertEqual([f.rule_id for f in hits_missing], ["RG-DOC-001"])
+
+            (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n- Init.\n", encoding="utf-8")
+            hits_ok, _ = audit_repository(RepoScanner(_make_config(strict=True)), root)
+            self.assertEqual(hits_ok, [])
+
+        # Subdirectory inside a git repo does NOT require a subdirectory CHANGELOG.md.
+        self._write("sub/clean.py", "ok = True\n")
+        self._git(["add", "sub/clean.py"])
+        self._git(["commit", "-m", "feat: add sub file"])
+        sub_hits, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir / "sub")
+        self.assertEqual(sub_hits, [])
+
 
 class TestCheckCommitMsgCli(unittest.TestCase):
     """End-to-end CLI tests for `check-commit-msg` (isolated config, quiet output)."""
