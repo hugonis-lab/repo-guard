@@ -35,8 +35,6 @@ from repo_guard.cli import (  # noqa: E402
 from repo_guard.scanner import Finding  # noqa: E402
 
 
-# --- Synthetic fixture builders (zero hardcoded secrets/IPs/paths/identities) ---
-
 def _secret_aws() -> str:
     return "AKIA" + "0123456789ABCDEF"
 
@@ -104,8 +102,6 @@ def _sample_finding(path: str = "a.py", line: int = 3) -> Finding:
         remediation="fix",
     )
 
-
-# --- Isolated CLI & Git test harnesses ---
 
 class _CliCase(unittest.TestCase):
     """Isolated temp directory, cwd, and env per test."""
@@ -209,8 +205,6 @@ class _GitCliCase(_CliCase):
         return self._git(["rev-parse", "origin/main"]).stdout.strip()
 
 
-# --- _print_findings unit tests ---
-
 class TestPrintFindings(unittest.TestCase):
     def _capture(self, findings: list[Finding], **kwargs: object) -> tuple[str, str]:
         out = StringIO()
@@ -313,7 +307,6 @@ class TestPrintFindings(unittest.TestCase):
         self.assertIn("[RG-SEC-002] a.py:3 — Synthetic finding", lines)
         self.assertIn("  preview: snippet", lines)
         self.assertIn("  fix:     fix", lines)
-        # line == 0 omits the :0 suffix
         self.assertIn("[RG-NET-002] b.py — bare file hit", lines)
         self.assertNotIn("b.py:0", err)
         self.assertIn("  preview: snip2", lines)
@@ -331,8 +324,6 @@ class TestPrintFindings(unittest.TestCase):
         first_line = err.splitlines()[0]
         self.assertEqual(first_line, "repo-guard BLOCKED [ctx]: 1 finding(s) (RG-SEC-002=1)")
 
-
-# --- build_parser & argparse tests ---
 
 class TestBuildParser(unittest.TestCase):
     def test_version_prints_and_exits_zero(self) -> None:
@@ -450,8 +441,6 @@ class TestBuildParser(unittest.TestCase):
         self.assertFalse(defaults.strict)
         self.assertFalse(defaults.history)
 
-
-# --- Subcommand CLI integration tests ---
 
 class TestInitLocal(_CliCase):
     def test_text_output_with_explicit_config(self) -> None:

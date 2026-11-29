@@ -137,7 +137,6 @@ _RFC1918_NETS: tuple[ipaddress.IPv4Network, ...] = (
 )
 _CGNAT_NET = ipaddress.IPv4Network(((100 << 24) | (64 << 16), 10))
 
-# Secret regexes (RG-SEC-001..009).
 _RE_PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")
 _RE_AWS_KEY = re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")
 _RE_GITHUB_TOKEN = re.compile(
@@ -155,7 +154,6 @@ _RE_PAN_CANDIDATE = re.compile(
     r"(?<![0-9A-Za-z_-])(\d{4}(?:[ -]?\d{4}){2,3}|\d{4}[ -]?\d{6}[ -]?\d{5})(?![0-9A-Za-z_-])"
 )
 
-# Hardcoded secret assignment heuristic (RG-SEC-009).
 _SECRET_KEY_NAMES = (
     r"(?:[A-Z0-9_]*?(?:API_?KEY|SECRET_?KEY|ACCESS_?SECRET|PRIVATE_?KEY|"
     r"AUTH_?TOKEN|ACCESS_?TOKEN|REFRESH_?TOKEN|BEARER_?TOKEN|CLIENT_?SECRET|"
@@ -220,13 +218,11 @@ _PLACEHOLDER_PREFIXES: tuple[str, ...] = (
 _RE_ENV_VAR_NAME = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
 _RE_SIMPLE_LOWER_WORD = re.compile(r"^[a-z][a-z0-9_.-]{0,19}$")
 
-# Hardcoded OS home paths (RG-PATH-001).
 _RE_HOME_PATH = re.compile(
     r"(?<![A-Za-z0-9_])(?:(?:/home/|/Users/)([A-Za-z0-9._-]+)(?=/|\b)|"
     r"[A-Za-z]:[\\/]Users[\\/]([A-Za-z0-9._-]+)(?=[\\/]|\b))"
 )
 
-# Tailnet FQDN & IP rules (RG-NET-001..004).
 _RE_TS_NET = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.ts\.net)\b", re.IGNORECASE)
 _RE_IPV4 = re.compile(r"(?<![0-9A-Za-z._-])(\d{1,3}(?:\.\d{1,3}){3})(?![0-9A-Za-z.])")
 _RE_TS_IPV6 = re.compile(r"\b(fd7a:115c:a1e0:[0-9a-fA-F:]+)\b", re.IGNORECASE)
@@ -269,7 +265,6 @@ _PRIVATE_TLDS: tuple[str, ...] = (
 # Fast prefix-skip prefilter for _RE_PAN_CANDIDATE matching every valid IIN in _is_likely_pan.
 _RE_PAN_PREFILTER = re.compile(r"[2-6]\d{3}[ -]?\d{4}")
 
-# O(1) hostname/identity token prefiltering helpers.
 _RE_ASCII_HOST_TOKEN = re.compile(r"^[A-Za-z0-9_-]+$")
 _RE_HOST_TOKEN = re.compile(r"[A-Za-z0-9_-]+")
 # Exhaustive set of non-ASCII Unicode codepoints that match ASCII letters under Python re.IGNORECASE
@@ -1113,7 +1108,6 @@ class RepoScanner:
         has_url_sep = has_colon and ("://" in line)
         has_dot = "." in line
 
-        # 1. Secrets & Credentials (RG-SEC-001..009) — HARD CEILING
         if hints.check_secrets:
             if "PRIVATE KEY-----" in line:
                 for m in _RE_PRIVATE_KEY.finditer(line):
@@ -1206,7 +1200,6 @@ class RepoScanner:
                         "Remove payment card numbers immediately; never commit PANs to source or tests.",
                     )
 
-        # RG-SEC-009: Hardcoded non-placeholder secret assignment
         if hints.check_secret_assign and has_assign_punct:
             if not line_lower:
                 line_lower = line.lower()
@@ -1242,7 +1235,6 @@ class RepoScanner:
                                 "Load secrets from environment variables and commit only placeholder templates in .env.example (12-Factor III).",
                             )
 
-        # 2. Hardcoded Home / OS Paths (RG-PATH-001) — HARD CEILING
         if hints.check_home_path:
             path_matched_spans: set[tuple[int, int]] | None = None
             if "/home/" in line or "Users" in line:
@@ -1279,7 +1271,6 @@ class RepoScanner:
                         )
                     idx = line.find(hp, idx + len(hp))
 
-        # 3. Tailnet FQDNs (RG-NET-001) — HARD CEILING
         if hints.check_ts_net and has_dot:
             if not line_lower:
                 line_lower = line.lower()
@@ -1309,7 +1300,6 @@ class RepoScanner:
                         "Replace hardcoded tailnet domain with a configurable service URL env var (12-Factor III & IV).",
                     )
 
-        # 4. Private LAN & CGNAT IPs (RG-NET-002, RG-NET-003) — HARD CEILING
         if hints.check_ipv4 and has_dot and (
             "10." in line or "172." in line or "192.168." in line or "100." in line
         ) and line.count(".") >= 3:
@@ -1356,7 +1346,6 @@ class RepoScanner:
                         "Replace hardcoded tailnet IPv6 address with a configurable env var (12-Factor III & IV).",
                     )
 
-        # 5. Hardcoded non-loopback private http(s)/ws(s)://<host>:<port> URLs (RG-NET-004)
         if hints.check_url_port and has_url_sep:
             for m in _RE_URL_WITH_PORT.finditer(line):
                 host = m.group(1).lower()
@@ -1409,7 +1398,6 @@ class RepoScanner:
                 if not hints.watch_tokens.isdisjoint(raw_tokens):
                     active_tokens = raw_tokens
 
-        # 6. Personal Identity Patterns (RG-ID-001) — HARD CEILING
         if (not can_anchor) or active_tokens is not None or hints.identity_fallback:
             if not line_lower:
                 line_lower = line.lower()
@@ -1428,7 +1416,6 @@ class RepoScanner:
                 emit=emit,
             )
 
-        # 7. Private Hostnames (RG-HOST-001, RG-HOST-002, RG-HOST-003)
         if (not can_anchor) or active_tokens is not None or hints.strict_host_fallback:
             if not line_lower:
                 line_lower = line.lower()
@@ -1517,7 +1504,6 @@ class RepoScanner:
                 emit=emit,
             )
 
-        # 8. User-Facing UI Emoji Guard (RG-UI-001)
         if hints.check_ui:
             for em in find_ui_emojis(line, rel_path):
                 emit(

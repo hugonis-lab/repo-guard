@@ -254,16 +254,12 @@ LITERAL_EMOJI_RE: re.Pattern[str] = re.compile(
 
 _RE_BMP_XP_SINGLE = re.compile(rf"^[{_BMP_XP_CLS}]$")
 
-# Encoded emoji bypass detectors:
-# 1. HTML hex/dec numeric character references: &#x1F680; or &#128640; (plus optional &#xFE0F;)
 _RE_HTML_ENTITY = re.compile(
     r"&#(?:x([0-9A-Fa-f]{4,6})|(\d{4,7}));(?:\s*&#(?:x[Ff][Ee]0[Ff]|65039);)?"
 )
-# 2. JS/TS Unicode escapes: \u{1F680}, \uD83D\uDE80 (UTF-16 surrogate pair), \u26A0\uFE0F, \u26A1
 _RE_JS_BRACE_ESC = re.compile(r"\\u\{([0-9A-Fa-f]{4,6})\}(?:\\u\{[Ff][Ee]0[Ff]\}|\\u[Ff][Ee]0[Ff])?")
 _RE_JS_SURROGATE_ESC = re.compile(r"\\u([Dd][89AaBb][0-9A-Fa-f]{2})\\u([Dd][CcDdEeFf][0-9A-Fa-f]{2})")
 _RE_JS_BMP_ESC = re.compile(r"\\u([0-9A-Fa-f]{4})(?:\\u([Ff][Ee]0[Ff]))?")
-# 3. CSS escapes inside quotes/content: "\1F680" or "\01F680" or "\26A1"
 _RE_CSS_ESC = re.compile(r"\\([0-9A-Fa-f]{4,6})(?=\s|[\"';})\\]|$)")
 
 
@@ -362,13 +358,11 @@ def find_ui_emojis(line: str, rel_path: str = "") -> list[EmojiMatch]:
         seen_spans.add((start, end))
         matches.append(EmojiMatch(start=start, end=end, raw=raw, codepoints=codepoints, kind=kind))
 
-    # 1. Literal Unicode emojis (impossible on pure-ASCII lines)
     if not is_ascii:
         for m in LITERAL_EMOJI_RE.finditer(line):
             raw = m.group(0)
             _add(m.start(), m.end(), raw, format_codepoints(raw), "literal")
 
-    # 2. HTML numeric/hex entities (&#x1F680;, &#128640;, &#x26A0;&#xFE0F;)
     if has_entity:
         for m in _RE_HTML_ENTITY.finditer(line):
             raw = m.group(0)
@@ -382,7 +376,6 @@ def find_ui_emojis(line: str, rel_path: str = "") -> list[EmojiMatch]:
                 cps = f"U+{cp:04X} U+FE0F" if has_vs16 else f"U+{cp:04X}"
                 _add(m.start(), m.end(), raw, cps, "html_entity")
 
-    # 3. JS/TS Unicode escapes (\u{1F680}, \uD83D\uDE80, \u26A1, \u26A0\uFE0F)
     if has_js_esc:
         for m in _RE_JS_BRACE_ESC.finditer(line):
             if _looks_like_regex_range(line, m.start(), m.end()):
@@ -411,7 +404,6 @@ def find_ui_emojis(line: str, rel_path: str = "") -> list[EmojiMatch]:
                 cps = f"U+{cp:04X} U+FE0F" if has_vs16 else f"U+{cp:04X}"
                 _add(m.start(), m.end(), m.group(0), cps, "js_escape")
 
-    # 4. CSS Unicode escapes in stylesheet files (e.g., content: "\1F680";)
     if has_css_esc:
         for m in _RE_CSS_ESC.finditer(line):
             cp = int(m.group(1), 16)

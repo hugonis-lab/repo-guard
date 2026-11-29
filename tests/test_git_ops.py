@@ -32,8 +32,6 @@ from repo_guard.git_ops import (  # noqa: E402
 from repo_guard.scanner import RepoScanner  # noqa: E402
 
 
-# --- Synthetic fixture builders (zero hardcoded secrets/IPs/paths/identities) ---
-
 def _secret_aws() -> str:
     return "AKIA" + "0123456789ABCDEF"
 
@@ -242,14 +240,12 @@ class TestCheckStaged(_GitRepoCase):
 
     def test_unborn_head_and_subsequent_commit(self) -> None:
         scanner = RepoScanner(_make_config())
-        # Before any commit (unborn HEAD), staged files still work.
         self._write("a.txt", f'ip = "{_lan_ip()}"\n')
         self._git(["add", "a.txt"])
         findings = check_staged(scanner, self.repo_dir)
         self.assertTrue(any(f.rule_id == "RG-NET-002" for f in findings))
 
         self._git(["commit", "-m", "feat: add a"])
-        # After a commit, staging new files still works.
         self._write("b.txt", f'ip = "{_lan_ip()}"\n')
         self._git(["add", "b.txt"])
         findings2 = check_staged(scanner, self.repo_dir)
@@ -259,7 +255,6 @@ class TestCheckStaged(_GitRepoCase):
         self._write("leak.py", f'ip = "{_lan_ip()}"\n')
         self._git(["add", "leak.py"])
         self._git(["commit", "-m", "feat: add leak"])
-        # Later commit removes the leaked line; staged added lines are clean.
         self._write("leak.py", 'clean = "yes"\n')
         self._git(["add", "leak.py"])
         findings = check_staged(RepoScanner(_make_config()), self.repo_dir)
@@ -555,26 +550,21 @@ class TestAuditRepository(_GitRepoCase):
         self._git(["add", "app.py"])
         self._git(["commit", "-m", "feat: add app"])
 
-        # Non-strict mode passes without CHANGELOG.md.
         findings_normal, _ = audit_repository(RepoScanner(_make_config(strict=False)), self.repo_dir)
         self.assertEqual(findings_normal, [])
 
-        # Strict mode flags RG-DOC-001 when CHANGELOG.md is missing.
         findings_missing, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
         self.assertEqual([f.rule_id for f in findings_missing], ["RG-DOC-001"])
 
-        # Untracked CHANGELOG.md on disk is NOT sufficient in a git repo.
         self._write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n- Added app.\n")
         findings_untracked, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
         self.assertEqual([f.rule_id for f in findings_untracked], ["RG-DOC-001"])
 
-        # Tracked empty CHANGELOG.md still fails RG-DOC-001.
         self._write("CHANGELOG.md", "   \n")
         self._git(["add", "CHANGELOG.md"])
         findings_empty, _ = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
         self.assertEqual([f.rule_id for f in findings_empty], ["RG-DOC-001"])
 
-        # Tracked non-empty CHANGELOG.md passes strict audit.
         self._write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n- Added app.\n")
         self._git(["add", "CHANGELOG.md"])
         findings_ok, files_scanned = audit_repository(RepoScanner(_make_config(strict=True)), self.repo_dir)
@@ -582,7 +572,6 @@ class TestAuditRepository(_GitRepoCase):
         self.assertEqual(findings_ok, [])
 
     def test_strict_mode_changelog_on_non_git_dir_vs_nested_subdir(self) -> None:
-        # Non-git standalone directory enforces RG-DOC-001 in strict mode.
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             (root / "app.py").write_text("ok = True\n", encoding="utf-8")
@@ -593,7 +582,6 @@ class TestAuditRepository(_GitRepoCase):
             hits_ok, _ = audit_repository(RepoScanner(_make_config(strict=True)), root)
             self.assertEqual(hits_ok, [])
 
-        # Subdirectory inside a git repo does NOT require a subdirectory CHANGELOG.md.
         self._write("sub/clean.py", "ok = True\n")
         self._git(["add", "sub/clean.py"])
         self._git(["commit", "-m", "feat: add sub file"])

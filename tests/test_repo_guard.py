@@ -202,7 +202,6 @@ class TestScannerUnit(unittest.TestCase):
         normal_scanner = RepoScanner(_make_config(strict=False))
         strict_scanner = RepoScanner(_make_config(strict=True))
 
-        # Personal identity always blocked.
         self.assertTrue(
             any(h.rule_id == "RG-ID-001" for h in normal_scanner.scan_line("doc.md", 1, "Author: Taylor Exampleperson"))
         )
@@ -210,12 +209,10 @@ class TestScannerUnit(unittest.TestCase):
             any(h.rule_id == "RG-ID-001" for h in normal_scanner.scan_line("doc.md", 1, "Contact taylor@" + "private-domain.test"))
         )
 
-        # strict_hosts always blocked standalone.
         self.assertTrue(
             any(h.rule_id == "RG-HOST-001" for h in normal_scanner.scan_line("doc.md", 1, "Deployed on lab-node-7 today"))
         )
 
-        # context_hosts allowed in plain prose/CSS, blocked in network syntax.
         self.assertEqual(normal_scanner.scan_line("style.css", 1, "button { pointer-events: none; }"), [])
         self.assertEqual(normal_scanner.scan_line("notes.md", 1, "The helios renderer works fast."), [])
         self.assertTrue(
@@ -228,7 +225,6 @@ class TestScannerUnit(unittest.TestCase):
             any(h.rule_id == "RG-HOST-002" for h in normal_scanner.scan_line("cfg.toml", 1, 'host = "' + 'pointer"'))
         )
 
-        # strict_only_hosts allowed as prose in normal mode, blocked in --strict mode.
         self.assertEqual(normal_scanner.scan_line("notes.md", 1, "Using reefnode for inference"), [])
         self.assertTrue(
             any(h.rule_id == "RG-HOST-003" for h in strict_scanner.scan_line("notes.md", 1, "Using reefnode for inference"))
@@ -251,7 +247,6 @@ class TestScannerUnit(unittest.TestCase):
             self.assertTrue(policy.warnings, "Expected warning for forbidden disable_rules key")
 
             scanner = RepoScanner(_make_config(strict=True, repo_policy=policy))
-            # Non-ceiling context/strict host allowed via .repo-guard.json.
             self.assertEqual(scanner.scan_line("docs.md", 1, "Mentioning reefnode in docs"), [])
             self.assertEqual(scanner.scan_line("docs.md", 1, 'host = "' + 'helios"'), [])
 
@@ -406,31 +401,25 @@ class TestScannerUnit(unittest.TestCase):
             normal = RepoScanner(_make_config(strict=False))
             strict = RepoScanner(_make_config(strict=True))
 
-            # Non-strict mode never requires CHANGELOG.md.
             self.assertEqual(normal.check_strict_repo_files(root, ["README.md"]), [])
 
-            # Missing root CHANGELOG.md blocks in --strict mode.
             missing_hits = strict.check_strict_repo_files(root, ["README.md", "docs/CHANGELOG.md"])
             self.assertEqual([h.rule_id for h in missing_hits], ["RG-DOC-001"])
             self.assertEqual(missing_hits[0].path, "CHANGELOG.md")
             self.assertEqual(missing_hits[0].line, 0)
 
-            # Empty / whitespace-only root CHANGELOG.md blocks in --strict mode.
             (root / "CHANGELOG.md").write_text("   \n\t\n", encoding="utf-8")
             empty_hits = strict.check_strict_repo_files(root, ["CHANGELOG.md", "README.md"])
             self.assertEqual([h.rule_id for h in empty_hits], ["RG-DOC-001"])
             self.assertIn("empty", empty_hits[0].message.lower())
 
-            # Non-empty root CHANGELOG.md passes.
             (root / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n- Initial release.\n", encoding="utf-8")
             self.assertEqual(strict.check_strict_repo_files(root, ["./CHANGELOG.md", "README.md"]), [])
 
-            # Alternate standard root changelog extensions also satisfy RG-DOC-001.
             (root / "CHANGELOG.md").unlink()
             (root / "CHANGELOG.rst").write_text("Changelog\n=========\n", encoding="utf-8")
             self.assertEqual(strict.check_strict_repo_files(root, ["CHANGELOG.rst"]), [])
 
-            # Non-ceiling .repo-guard.json allow_paths can opt out explicitly.
             (root / "CHANGELOG.rst").unlink()
             policy = RepoPolicy(allow_paths=["CHANGELOG.md"])
             allowed_strict = RepoScanner(_make_config(strict=True, repo_policy=policy))
@@ -452,7 +441,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self.remote_dir = self.base / "remote.git"
         self.cfg_path = self.base / "private-patterns.json"
 
-        # Write isolated private-patterns.json for deterministic hook tests.
         init_local_config(
             config_path=self.cfg_path,
             add_identities=["Taylor Exampleperson", "taylor@" + "private-domain.test"],
@@ -462,7 +450,6 @@ class TestGitHooksIntegration(unittest.TestCase):
             include_tailscale=False,
         )
 
-        # Install executable hooks matching production global hook wrapper behavior.
         self._write_hook(
             "pre-commit",
             f'#!/usr/bin/env bash\nset -euo pipefail\nexec "{BIN_PATH}" check-staged\n',
@@ -522,7 +509,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         )
 
     def test_live_hooks_block_leaks_and_allow_clean_12factor(self) -> None:
-        # 1. Clean 12-Factor commit + .env.example passes with exit 0.
         (self.repo_dir / ".env.example").write_text(
             "API_BASE_URL=http://127.0.0.1:8080\nAPI_KEY=your_api_key_here\n",
             encoding="utf-8",
@@ -535,7 +521,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         res = self._git(["commit", "-m", "feat: add portable 12-factor app"])
         self.assertEqual(res.returncode, 0, f"Clean commit failed: {res.stderr}")
 
-        # 2. Staged secret blocked by pre-commit.
         secret_tok = "sk_" + "live_" + "9876543210abcdefghij"
         (self.repo_dir / "leak.py").write_text(f'KEY = "{secret_tok}"\n', encoding="utf-8")
         self._git(["add", "leak.py"], check=True)
@@ -546,7 +531,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self._git(["reset", "HEAD", "leak.py"], check=True)
         (self.repo_dir / "leak.py").unlink()
 
-        # 3. Hardcoded /home/<user> path blocked by pre-commit.
         bad_home = "/" + "home" + "/jdoe/secret-dir"
         (self.repo_dir / "paths.py").write_text(f'DATA = "{bad_home}"\n', encoding="utf-8")
         self._git(["add", "paths.py"], check=True)
@@ -556,7 +540,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self._git(["reset", "HEAD", "paths.py"], check=True)
         (self.repo_dir / "paths.py").unlink()
 
-        # 4. *.ts.net, RFC 1918 LAN IP, and Tailscale CGNAT IP blocked by pre-commit.
         ts_fqdn = "node1.demo." + "ts" + ".net"
         lan_ip = ".".join(["192", "168", "1", "36"])
         cgnat_ip = ".".join(["100", "114", "98", "77"])
@@ -573,7 +556,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self._git(["reset", "HEAD", "net.py"], check=True)
         (self.repo_dir / "net.py").unlink()
 
-        # 5. Private identity / personal email blocked by pre-commit AND commit-msg.
         priv_email = "taylor@" + "private-domain.test"
         (self.repo_dir / "author.txt").write_text(f"Maintainer: {priv_email}\n", encoding="utf-8")
         self._git(["add", "author.txt"], check=True)
@@ -591,7 +573,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self._git(["reset", "HEAD", "clean.txt"], check=True)
         (self.repo_dir / "clean.txt").unlink()
 
-        # 6. .env blocked by pre-commit.
         (self.repo_dir / ".env").write_text("PORT=8080\n", encoding="utf-8")
         self._git(["add", "-f", ".env"], check=True)
         res = self._git(["commit", "-m", "chore: add env"])
@@ -600,7 +581,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self._git(["reset", "HEAD", ".env"], check=True)
         (self.repo_dir / ".env").unlink()
 
-        # 6b. User-facing UI emoji blocked by pre-commit; clean monochrome SVG UI allowed.
         rocket = chr(0x1F680)
         (self.repo_dir / "index.html").write_text(f"<button>{rocket} Launch</button>\n", encoding="utf-8")
         self._git(["add", "index.html"], check=True)
@@ -617,11 +597,9 @@ class TestGitHooksIntegration(unittest.TestCase):
         res_ui_ok = self._git(["commit", "-m", "feat: add clean svg launch button"])
         self.assertEqual(res_ui_ok.returncode, 0, f"Clean UI commit failed: {res_ui_ok.stderr}")
 
-        # 7. Clean push succeeds to bare remote.
         res_push_ok = self._git(["push", "-u", "origin", "main"])
         self.assertEqual(res_push_ok.returncode, 0, f"Clean push failed: {res_push_ok.stderr}")
 
-        # 8. Strict audit blocks when root CHANGELOG.md is missing (RG-DOC-001), then passes once added.
         res_audit_missing_cl = self._run_cli(["audit-repo", "--strict", str(self.repo_dir)])
         self.assertEqual(res_audit_missing_cl.returncode, 1)
         self.assertIn("RG-DOC-001", res_audit_missing_cl.stderr)
@@ -639,7 +617,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         res_audit_ok = self._run_cli(["audit-repo", "--strict", str(self.repo_dir)])
         self.assertEqual(res_audit_ok.returncode, 0, res_audit_ok.stderr)
 
-        # 9. pre-push blocks pushing a commit if a leak slipped past local pre-commit.
         leaked_ip = ".".join(["100", "114", "98", "77"])
         (self.repo_dir / "slipped.py").write_text(f'TARGET = "{leaked_ip}"\n', encoding="utf-8")
         self._git(["add", "slipped.py"], check=True)
@@ -650,7 +627,6 @@ class TestGitHooksIntegration(unittest.TestCase):
         self.assertNotEqual(res_push_block.returncode, 0)
         self.assertIn("RG-NET-003", res_push_block.stderr)
 
-        # audit-repo --strict also catches it.
         res_audit_fail = self._run_cli(["audit-repo", "--strict", str(self.repo_dir)])
         self.assertEqual(res_audit_fail.returncode, 1)
         self.assertIn("RG-NET-003", res_audit_fail.stderr)
